@@ -1,0 +1,27 @@
+name: learning_book_to_anki
+version: 1
+description: Convert a learning book chapter into Anki TSV cards.
+nodes:
+  - name: ingest.pdf
+    type: ingest.pdf
+  - name: plan.coverage
+    type: plan.coverage
+    config:
+      target_cards_per_chapter: 10
+  - name: gen.cards
+    type: gen.cards
+  - name: qa.apply
+    type: qa.apply
+    config:
+      minAcceptance: 0.9
+  - name: gate.sample
+    type: gate.sample
+  - name: export.anki_tsv
+    type: export.anki_tsv
+edges:
+  - { from: ingest.pdf, to: plan.coverage }
+  - { from: plan.coverage, to: gen.cards }
+  - { from: gen.cards, to: qa.apply }
+  - { from: qa.apply, to: gate.sample }
+  - { from: gate.sample, to: export.anki_tsv }
+

@@ -1,0 +1,44 @@
+name: app_dev_mvp_week
+version: 1
+description: One-week MVP app development workflow (demo stubs).
+nodes:
+  - name: plan.idea_brief
+    type: plan.idea_brief
+  - name: ingest.web
+    type: ingest.web
+  - name: gen.spec
+    type: gen.spec
+  - name: qa.apply
+    type: qa.apply
+  - name: gen.scaffold
+    type: gen.scaffold
+  - name: gen.pr
+    type: gen.pr
+  - name: qa.apply.2
+    type: qa.apply
+  - name: gen.tests
+    type: gen.tests
+  - name: ops.deploy
+    type: ops.deploy
+  - name: gen.release_notes
+    type: gen.release_notes
+  - name: gen.landing_copy
+    type: gen.landing_copy
+  - name: gen.outreach_emails
+    type: gen.outreach_emails
+  - name: gate.sample
+    type: gate.sample
+edges:
+  - { from: plan.idea_brief, to: ingest.web }
+  - { from: ingest.web, to: gen.spec }
+  - { from: gen.spec, to: qa.apply }
+  - { from: qa.apply, to: gen.scaffold }
+  - { from: gen.scaffold, to: gen.pr }
+  - { from: gen.pr, to: qa.apply.2 }
+  - { from: qa.apply.2, to: gen.tests }
+  - { from: gen.tests, to: ops.deploy }
+  - { from: ops.deploy, to: gen.release_notes }
+  - { from: gen.release_notes, to: gen.landing_copy }
+  - { from: gen.landing_copy, to: gen.outreach_emails }
+  - { from: gen.outreach_emails, to: gate.sample }
+

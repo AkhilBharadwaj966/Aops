@@ -1,0 +1,225 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Note: SQLite connector does not support prisma enums or scalar lists/Json.
+// We store string values for statuses/types and JSON strings for metadata/config.
+
+model User {
+  id        String     @id @default(uuid())
+  email     String     @unique
+  name      String?
+  timezone  String     @default("Asia/Kolkata")
+  createdAt DateTime   @default(now())
+  projects  Project[]
+  approvals Approval[]
+}
+
+model Project {
+  id          String     @id @default(uuid())
+  ownerId     String
+  owner       User       @relation(fields: [ownerId], references: [id])
+  name        String
+  description String?
+  createdAt   DateTime   @default(now())
+  workflows   Workflow[]
+  rubrics     Rubric[]
+  sources     Source[]
+  runs        Run[]
+  budgets     Budget[]
+
+  @@unique([ownerId, name])
+}
+
+model Workflow {
+  id          String         @id @default(uuid())
+  projectId   String
+  project     Project        @relation(fields: [projectId], references: [id])
+  name        String
+  version     Int
+  yaml        String
+  status      String
+  description String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @default(now())
+  nodes       WorkflowNode[]
+  edges       WorkflowEdge[]
+  runs        Run[]
+  budgets     Budget[]
+
+  @@unique([projectId, name, version])
+}
+
+model WorkflowNode {
+  id           String     @id @default(uuid())
+  workflowId   String
+  workflow     Workflow   @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  name         String
+  nodeType     String
+  role         String?
+  model        String?
+  tools        String     @default("")
+  configJson   String     @default("{}")
+  budgetTokens BigInt     @default(0)
+  webCallsCap  Int        @default(0)
+  isSupervisor Boolean    @default(false)
+  level        Int?
+  steps        Step[]
+  artifacts    Artifact[]
+
+  @@unique([workflowId, name])
+}
+
+model WorkflowEdge {
+  id            String   @id @default(uuid())
+  workflowId    String
+  workflow      Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  fromNodeId    String
+  toNodeId      String
+  conditionJson String   @default("{}")
+}
+
+model Rubric {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  domain    String
+  version   String
+  yaml      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([projectId, domain, version])
+}
+
+model Source {
+  id         String     @id @default(uuid())
+  projectId  String
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uri        String
+  title      String?
+  mime       String?
+  bytes      BigInt?
+  checksum   String?
+  text       String?
+  metadata   String     @default("{}")
+  ingestedAt DateTime   @default(now())
+  citations  Citation[]
+
+  @@unique([projectId, uri])
+}
+
+model Run {
+  id              String     @id @default(uuid())
+  projectId       String
+  project         Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workflowId      String
+  workflow        Workflow   @relation(fields: [workflowId], references: [id])
+  workflowVersion Int
+  status          String     @default("queued")
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  tokenInput      BigInt     @default(0)
+  tokenOutput     BigInt     @default(0)
+  webCalls        Int        @default(0)
+  costUsd         Decimal    @default(0)
+  haltedReason    String?
+  meta            String     @default("{}")
+  steps           Step[]
+  artifacts       Artifact[]
+}
+
+model Step {
+  id           String       @id @default(uuid())
+  runId        String
+  run          Run          @relation(fields: [runId], references: [id], onDelete: Cascade)
+  nodeId       String
+  node         WorkflowNode @relation(fields: [nodeId], references: [id])
+  attempt      Int          @default(1)
+  status       String       @default("queued")
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  tokenInput   BigInt       @default(0)
+  tokenOutput  BigInt       @default(0)
+  webCalls     Int          @default(0)
+  costUsd      Decimal      @default(0)
+  latencyMs    Int?
+  metricsJson  String       @default("{}")
+  errorMessage String?
+  toolCalls    ToolCall[]
+}
+
+model Artifact {
+  id              String       @id @default(uuid())
+  runId           String
+  run             Run          @relation(fields: [runId], references: [id], onDelete: Cascade)
+  nodeId          String
+  node            WorkflowNode @relation(fields: [nodeId], references: [id])
+  type            String
+  storage         String       @default("local")
+  path            String
+  bytes           BigInt?
+  words           Int?
+  status          String       @default("draft")
+  acceptanceScore Decimal?
+  metadata        String       @default("{}")
+  hash            String?
+  createdAt       DateTime     @default(now())
+  citations       Citation[]
+  approvals       Approval[]
+}
+
+model Citation {
+  id         String   @id @default(uuid())
+  artifactId String
+  artifact   Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  sourceId   String
+  source     Source   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  spanStart  Int?
+  spanEnd    Int?
+  confidence Decimal?
+  extra      String   @default("{}")
+}
+
+model Approval {
+  id         String   @id @default(uuid())
+  artifactId String
+  artifact   Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  reviewerId String
+  reviewer   User     @relation(fields: [reviewerId], references: [id])
+  decision   String
+  notes      String?
+  createdAt  DateTime @default(now())
+}
+
+model Budget {
+  id             String    @id @default(uuid())
+  projectId      String
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workflowId     String?
+  workflow       Workflow? @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  weeklyTokenCap BigInt    @default(0)
+  weeklyWebCap   Int       @default(0)
+  minAcceptance  Decimal   @default(0.90)
+  maxDuplicates  Decimal   @default(0.05)
+  haltOnBreach   Boolean   @default(true)
+  windowSizeN    Int       @default(50)
+}
+
+model ToolCall {
+  id           String    @id @default(uuid())
+  stepId       String
+  step         Step      @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  toolName     String
+  argsJson     String    @default("{}")
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+  costUsd      Decimal   @default(0)
+  status       String
+  errorMessage String?
+}

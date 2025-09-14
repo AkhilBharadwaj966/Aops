@@ -1,0 +1,25 @@
+{
+  "name": "agent-monorepo",
+  "private": true,
+  "packageManager": "pnpm@8.15.4",
+  "version": "0.1.0",
+  "engines": { "node": ">=20" },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "devDependencies": {
+    "prisma": "^5.22.0",
+    "@prisma/client": "^5.22.0",
+    "yaml": "^2.4.2"
+  },
+  "scripts": {
+    "dev": "pnpm -C apps/web dev",
+    "build": "pnpm -C apps/web build",
+    "start": "pnpm -C apps/web start",
+    "lint": "pnpm -C apps/web lint",
+    "prisma:generate": "pnpm -C packages/db prisma generate",
+    "prisma:migrate": "pnpm -C packages/db prisma db push",
+    "db:seed": "node scripts/seed.mjs"
+  }
+}

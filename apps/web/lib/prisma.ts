@@ -1,0 +1,25 @@
+import { PrismaClient } from '@prisma/client';
+import path from 'node:path';
+
+// Ensure DATABASE_URL resolves to repo_root/data/app.db for SQLite
+if (!process.env.DATABASE_URL || process.env.DATABASE_URL.startsWith('file:./') || process.env.DATABASE_URL.startsWith('file:data')) {
+  const root = path.resolve(process.cwd(), '..', '..');
+  const dbPath = path.join(root, 'data', 'app.db');
+  process.env.DATABASE_URL = `file:${dbPath}`;
+}
+
+const globalForPrisma = global as unknown as { prisma?: PrismaClient };
+
+export const prisma = globalForPrisma.prisma ?? new PrismaClient({
+  log: ['warn', 'error']
+});
+
+if (!globalForPrisma.prisma) {
+  globalForPrisma.prisma = prisma;
+  // Apply SQLite PRAGMAs (use queryRaw to allow result rows)
+  prisma.$queryRawUnsafe('PRAGMA journal_mode=WAL;').catch(() => {});
+  prisma.$queryRawUnsafe('PRAGMA synchronous=NORMAL;').catch(() => {});
+  prisma.$queryRawUnsafe('PRAGMA busy_timeout=5000;').catch(() => {});
+}
+
+export default prisma;

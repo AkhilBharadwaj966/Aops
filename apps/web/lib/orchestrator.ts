@@ -1,8 +1,10 @@
 import prisma from './prisma';
-import fs from 'node:fs';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { runQA } from '@repo/shared/checks';
+import fs from "node:fs/promises";
+import pdf from "pdf-parse";
 
 export type RunContext = { runId: string; projectId: string; workflowId: string };
 export type NodeInput = Record<string, any>;
@@ -57,18 +59,44 @@ class TinyQueue {
   }
 }
 
-class Orchestrator {
-  private queue = new TinyQueue(4);
-  private shuttingDown = false;
-  private runningSteps = new Set<string>();
-
-  private registry: Record<string, NodeHandler> = {
+export const nodeRegistry: Record<string, NodeHandler> = {
     'ingest.pdf': async (ctx, input) => {
-      const pdfPath = input?.payload?.pdfPath || 'apps/web/public/demo.pdf';
-      const chunks = Array.from({ length: 5 }).map((_, i) => ({
-        id: `chunk-${i + 1}`,
-        text: `Demo chunk ${i + 1} from ${pdfPath}`
-      }));
+      const supplied = input?.payload?.pdfPath as string | undefined;
+      const root = path.resolve(process.cwd(), '..', '..');
+      const tryPaths: string[] = [];
+      if (supplied) {
+        if (path.isAbsolute(supplied)) tryPaths.push(supplied);
+        else tryPaths.push(supplied, path.join(root, supplied));
+      }
+      // Default demo file
+      tryPaths.push('apps/web/public/demo.pdf', path.join(root, 'apps/web/public/demo.pdf'));
+
+      let fileBuf: Buffer | null = null;
+      for (const p of tryPaths) {
+        try {
+          if (fsSync.existsSync(p)) {
+            fileBuf = await fs.readFile(p);
+            break;
+          }
+        } catch {}
+      }
+
+      if (!fileBuf) {
+        // Fallback: produce stub chunks without reading a file
+        const chunks = Array.from({ length: 3 }).map((_, i) => ({ id: `ch_${i + 1}`, title: `Chapter ${i + 1}`, start: i * 100, end: i * 100 + 50, text: `Demo content ${i + 1}` }));
+        return { data: { chunks } };
+      }
+
+      const parsed: any = await pdf(fileBuf as any);
+      const raw: string = parsed.text || '';
+      const parts = raw
+        .split(/\n(?=Chapter\s+\d+|CHAPTER\s+\d+|Section\s+\d+|SECTION\s+\d+)/g)
+        .map((s: string) => s.trim())
+        .filter(Boolean);
+      const chunks = parts.map((text: string, i: number) => {
+        const start = raw.indexOf(text);
+        return { id: `ch_${i + 1}`, title: `Chapter ${i + 1}`, start, end: start + text.length, text };
+      });
       return { data: { chunks } };
     },
     'plan.coverage': async () => {
@@ -87,9 +115,8 @@ class Orchestrator {
       return { data: { cards } };
     },
     'qa.apply': async (ctx, input, config) => {
-      const minAcceptance = Number(config?.minAcceptance ?? 0.9);
       const cards = input?.cards || [];
-      const qa = runQA(cards, minAcceptance);
+      const qa = runQA(cards);
       return { data: { qa } };
     },
     'gate.sample': async (ctx, input) => {
@@ -101,24 +128,44 @@ class Orchestrator {
       const cards = input?.cards || [];
       const root = path.resolve(process.cwd(), '..', '..');
       const outDir = path.join(root, '.data', 'exports');
-      fs.mkdirSync(outDir, { recursive: true });
+      fsSync.mkdirSync(outDir, { recursive: true });
       const file = path.join(outDir, `anki_${ctx.runId}.tsv`);
       const content = cards.map((c: any) => `${c.q}|${c.a}`).join('\n');
-      fs.writeFileSync(file, content);
+      fsSync.writeFileSync(file, content);
       return { artifacts: [{ type: 'anki_card_set', path: path.relative(root, file), bytes: content.length }] };
     },
     // --- App dev workflow stubs ---
-    'plan.idea_brief': async () => ({ data: { brief: 'A simple todo app MVP in one week.' } }),
-    'ingest.web': async () => ({ data: { links: ['https://example.com'] } }),
-    'gen.spec': async () => ({ artifacts: [{ type: 'spec_doc', metadata: { sections: 5 } }] }),
-    'gen.scaffold': async () => ({ data: { repo: 'scaffolded' } }),
-    'gen.pr': async () => ({ artifacts: [{ type: 'pr_batch', metadata: { count: 3 } }] }),
+    // App-Dev workflow deterministic nodes
+    'plan.idea_brief': async (_ctx, input) => {
+      const idea = input?.payload?.idea ?? 'Demo idea';
+      return {
+        data: { brief: { idea, audience: 'engineers', scope_days: 7 } },
+        artifacts: [
+          { type: 'spec_doc', path: `local://idea_brief_${Date.now()}.json`, metadata: { idea }, words: 80 },
+        ],
+      };
+    },
+    'ingest.web': async () => ({ data: { links: ['https://example.com/a', 'https://example.com/b'] } }),
+    'gen.spec': async (_ctx, input) => {
+      const brief = input?.data?.brief ?? {};
+      return {
+        data: { spec: { ...brief, apis: ['GET /health', 'POST /jobs'] } },
+        artifacts: [ { type: 'spec_doc', path: `local://spec_${Date.now()}.md`, metadata: { sections: 6 }, words: 400 } ],
+      };
+    },
+    'gen.scaffold': async () => ({ data: { repo: 'demo-repo', folders: ['apps/web', 'packages/db'] } }),
+    'gen.pr': async () => ({ data: { prs: [{ title: 'Init project' }, { title: 'Add workflow engine' }] }, artifacts: [{ type: 'pr_batch', path: `local://prs_${Date.now()}.json`, words: 120 }] }),
     'gen.tests': async () => ({ data: { tests: 12 } }),
-    'ops.deploy': async () => ({ data: { url: 'https://localhost' } }),
-    'gen.release_notes': async () => ({ artifacts: [{ type: 'release_notes' }] }),
-    'gen.landing_copy': async () => ({ artifacts: [{ type: 'landing_copy' }] }),
-    'gen.outreach_emails': async () => ({ artifacts: [{ type: 'other', metadata: { emails: 5 } }] }),
+    'ops.deploy': async () => ({ data: { url: 'https://demo.local' } }),
+    'gen.release_notes': async () => ({ artifacts: [{ type: 'release_notes', path: `local://rn_${Date.now()}.md`, words: 180 }] }),
+    'gen.landing_copy': async () => ({ artifacts: [{ type: 'landing_copy', path: `local://lp_${Date.now()}.md`, words: 140 }] }),
+    'gen.outreach_emails': async () => ({ artifacts: [{ type: 'json', path: `local://outreach_${Date.now()}.json`, words: 100 }] }),
   };
+
+class Orchestrator {
+  private queue = new TinyQueue(4);
+  private shuttingDown = false;
+  private runningSteps = new Set<string>();
 
   constructor() {
     process.on('SIGINT', async () => {
@@ -174,7 +221,7 @@ class Orchestrator {
         const startedAt = new Date();
         step = await prisma.step.update({ where: { id: step.id }, data: { status: 'running', startedAt } });
         this.runningSteps.add(step.id);
-        const handler = this.registry[def.type];
+        const handler = nodeRegistry[def.type];
         let tokenIn = 100 + attempt * 5; // fake
         let tokenOut = 200 + attempt * 7; // fake
         const t0 = Date.now();
@@ -230,7 +277,7 @@ class Orchestrator {
                 });
               }
             }
-            if (!qa.ok && (dataStore['gen.cards_retry_count'] || 0) < 1) {
+            if (!qa?.pass && (dataStore['gen.cards_retry_count'] || 0) < 1) {
               dataStore['gen.cards_retry_count'] = (dataStore['gen.cards_retry_count'] || 0) + 1;
               // schedule gen.cards again synchronously
               await scheduleNode('gen.cards', 2);

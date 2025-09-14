@@ -1,0 +1,55 @@
+import Link from "next/link";
+
+async function getAgents() {
+  const base = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
+  const res = await fetch(`${base}/api/agents`, { cache: "no-store" });
+  return res.json();
+}
+async function getProjects() {
+  const base = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
+  const res = await fetch(`${base}/api/projects`, { cache: "no-store" }).catch(() => null);
+  return res?.ok ? res.json() : [];
+}
+
+export default async function AgentsPage() {
+  const [agents, projects] = await Promise.all([getAgents(), getProjects()]);
+  const projectId = projects?.[0]?.id;
+
+  return (
+    <div className="p-6">
+      <h1 className="text-2xl font-semibold mb-4">Agents</h1>
+      <form className="flex gap-2 mb-4" action="/api/agents" method="post">
+        <input type="hidden" name="projectId" defaultValue={projectId} />
+        <input name="name" placeholder="Name" className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700" />
+        <input name="capabilityKey" placeholder="Capability (e.g., gen.cards)" className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700" />
+        <input name="model" placeholder="Model (optional)" className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700" />
+        <button className="px-3 py-1 rounded bg-green-600 text-white">Create</button>
+      </form>
+
+      <table className="w-full text-left">
+        <thead><tr className="text-sm text-neutral-400"><th>Name</th><th>Capability</th><th>Type</th><th>Actions</th></tr></thead>
+        <tbody>
+          {agents.map((a: any) => (
+            <tr key={a.id} className="border-t border-neutral-800">
+              <td className="py-2"><Link href={`/agents/${a.id}`} className="underline">{a.name}</Link></td>
+              <td className="py-2">{a.capabilityKey}</td>
+              <td className="py-2">{a.isComposite ? "Composite" : "Leaf"}</td>
+              <td className="py-2 flex gap-2">
+                <form action="/api/agent-runs" method="post">
+                  <input type="hidden" name="projectId" defaultValue={projectId} />
+                  <input type="hidden" name="agentId" defaultValue={a.id} />
+                  <button className="px-2 py-1 rounded bg-blue-600 text-white text-sm">Start</button>
+                </form>
+                <form action={`/api/agents/${a.id}`} method="post" onSubmit={(e)=>{ if(!confirm("Delete agent?")) e.preventDefault(); }}>
+                  <input type="hidden" name="_method" value="DELETE" />
+                  <button className="px-2 py-1 rounded bg-red-600 text-white text-sm">Delete</button>
+                </form>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+

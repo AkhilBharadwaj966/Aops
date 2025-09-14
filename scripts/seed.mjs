@@ -48,5 +48,35 @@ async function main() {
   console.log('Seed complete');
 }
 
-main().finally(async () => { await prisma.$disconnect(); });
+/* after workflows are upserted */
+// Create sample agents and hierarchy
+try {
+  const project = await prisma.project.findFirst();
+  if (project) {
+    const exec = await prisma.agent.upsert({
+      where: { projectId_name: { projectId: project.id, name: "ExecutivePlanner" } },
+      update: {},
+      create: { projectId: project.id, name: "ExecutivePlanner", description: "L3 planning agent", capabilityKey: "composite", isComposite: true }
+    });
+    const sup = await prisma.agent.upsert({
+      where: { projectId_name: { projectId: project.id, name: "ChapterSupervisor" } },
+      update: {},
+      create: { projectId: project.id, name: "ChapterSupervisor", description: "L2 supervisor for learning", capabilityKey: "qa.apply", tools: "", configJson: "{}" }
+    });
+    const worker = await prisma.agent.upsert({
+      where: { projectId_name: { projectId: project.id, name: "CardWorker" } },
+      update: {},
+      create: { projectId: project.id, name: "CardWorker", description: "L1 card generator", capabilityKey: "gen.cards", tools: "retrieval", configJson: JSON.stringify({ target_cards_per_chapter: 10 }) }
+    });
+    await prisma.agentEdge.upsert({
+      where: { id: exec.id },
+      update: {},
+      create: { parentId: exec.id, childId: sup.id, orderIndex: 0 }
+    }).catch(async () => {
+      await prisma.agentEdge.create({ data: { parentId: exec.id, childId: sup.id, orderIndex: 0 } });
+    });
+    await prisma.agentEdge.create({ data: { parentId: sup.id, childId: worker.id, orderIndex: 0 } }).catch(() => {});
+  }
+} catch {}
 
+main().finally(async () => { await prisma.$disconnect(); });

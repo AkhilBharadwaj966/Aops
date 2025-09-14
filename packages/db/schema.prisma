@@ -7,46 +7,46 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Note: SQLite connector does not support prisma enums or scalar lists/Json.
-// We store string values for statuses/types and JSON strings for metadata/config.
+// SQLite-friendly schema: use strings for enums and JSON-as-string; no scalar lists
 
 model User {
-  id        String     @id @default(uuid())
-  email     String     @unique
+  id        String   @id @default(uuid())
+  email     String   @unique
   name      String?
-  timezone  String     @default("Asia/Kolkata")
-  createdAt DateTime   @default(now())
+  timezone  String   @default("Asia/Kolkata")
+  createdAt DateTime @default(now())
   projects  Project[]
   approvals Approval[]
 }
 
 model Project {
-  id          String     @id @default(uuid())
+  id          String   @id @default(uuid())
   ownerId     String
-  owner       User       @relation(fields: [ownerId], references: [id])
+  owner       User     @relation(fields: [ownerId], references: [id])
   name        String
   description String?
-  createdAt   DateTime   @default(now())
+  createdAt   DateTime @default(now())
   workflows   Workflow[]
   rubrics     Rubric[]
   sources     Source[]
   runs        Run[]
   budgets     Budget[]
+  agents      Agent[]
 
   @@unique([ownerId, name])
 }
 
 model Workflow {
-  id          String         @id @default(uuid())
+  id          String   @id @default(uuid())
   projectId   String
-  project     Project        @relation(fields: [projectId], references: [id])
+  project     Project  @relation(fields: [projectId], references: [id])
   name        String
   version     Int
   yaml        String
   status      String
   description String?
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
   nodes       WorkflowNode[]
   edges       WorkflowEdge[]
   runs        Run[]
@@ -56,18 +56,18 @@ model Workflow {
 }
 
 model WorkflowNode {
-  id           String     @id @default(uuid())
+  id           String   @id @default(uuid())
   workflowId   String
-  workflow     Workflow   @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  workflow     Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
   name         String
   nodeType     String
   role         String?
   model        String?
-  tools        String     @default("")
-  configJson   String     @default("{}")
-  budgetTokens BigInt     @default(0)
-  webCallsCap  Int        @default(0)
-  isSupervisor Boolean    @default(false)
+  tools        String   @default("")
+  configJson   String   @default("{}")
+  budgetTokens BigInt   @default(0)
+  webCallsCap  Int      @default(0)
+  isSupervisor Boolean  @default(false)
   level        Int?
   steps        Step[]
   artifacts    Artifact[]
@@ -98,78 +98,84 @@ model Rubric {
 }
 
 model Source {
-  id         String     @id @default(uuid())
+  id         String   @id @default(uuid())
   projectId  String
-  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   uri        String
   title      String?
   mime       String?
   bytes      BigInt?
   checksum   String?
   text       String?
-  metadata   String     @default("{}")
-  ingestedAt DateTime   @default(now())
+  metadata   String   @default("{}")
+  ingestedAt DateTime @default(now())
   citations  Citation[]
 
   @@unique([projectId, uri])
 }
 
 model Run {
-  id              String     @id @default(uuid())
-  projectId       String
-  project         Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  workflowId      String
-  workflow        Workflow   @relation(fields: [workflowId], references: [id])
-  workflowVersion Int
-  status          String     @default("queued")
-  startedAt       DateTime?
-  finishedAt      DateTime?
-  tokenInput      BigInt     @default(0)
-  tokenOutput     BigInt     @default(0)
-  webCalls        Int        @default(0)
-  costUsd         Decimal    @default(0)
-  haltedReason    String?
-  meta            String     @default("{}")
-  steps           Step[]
-  artifacts       Artifact[]
+  id               String   @id @default(uuid())
+  projectId        String
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workflowId       String?
+  workflow         Workflow? @relation(fields: [workflowId], references: [id])
+  workflowVersion  Int?
+  rootAgentId      String?
+  rootAgent        Agent?   @relation("RootAgent", fields: [rootAgentId], references: [id])
+  status           String   @default("queued")
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  tokenInput       BigInt   @default(0)
+  tokenOutput      BigInt   @default(0)
+  webCalls         Int      @default(0)
+  costUsd          Decimal  @default(0)
+  haltedReason     String?
+  meta             String   @default("{}")
+  steps            Step[]
+  artifacts        Artifact[]
 }
 
 model Step {
-  id           String       @id @default(uuid())
+  id           String   @id @default(uuid())
   runId        String
-  run          Run          @relation(fields: [runId], references: [id], onDelete: Cascade)
-  nodeId       String
-  node         WorkflowNode @relation(fields: [nodeId], references: [id])
-  attempt      Int          @default(1)
-  status       String       @default("queued")
+  run          Run     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  nodeId       String?
+  node         WorkflowNode? @relation(fields: [nodeId], references: [id])
+  agentId      String?
+  agent        Agent?  @relation(fields: [agentId], references: [id])
+  attempt      Int     @default(1)
+  status       String  @default("queued")
   startedAt    DateTime?
   finishedAt   DateTime?
-  tokenInput   BigInt       @default(0)
-  tokenOutput  BigInt       @default(0)
-  webCalls     Int          @default(0)
-  costUsd      Decimal      @default(0)
+  tokenInput   BigInt  @default(0)
+  tokenOutput  BigInt  @default(0)
+  webCalls     Int     @default(0)
+  costUsd      Decimal @default(0)
   latencyMs    Int?
-  metricsJson  String       @default("{}")
+  metricsJson  String  @default("{}")
   errorMessage String?
   toolCalls    ToolCall[]
 }
 
 model Artifact {
-  id              String       @id @default(uuid())
+  id              String   @id @default(uuid())
   runId           String
-  run             Run          @relation(fields: [runId], references: [id], onDelete: Cascade)
-  nodeId          String
-  node            WorkflowNode @relation(fields: [nodeId], references: [id])
+  run             Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  nodeId          String?
+  node            WorkflowNode? @relation(fields: [nodeId], references: [id])
+  agentId         String?
+  agent           Agent?   @relation(fields: [agentId], references: [id])
   type            String
-  storage         String       @default("local")
+  storage         String   @default("local")
   path            String
   bytes           BigInt?
   words           Int?
-  status          String       @default("draft")
+  status          String   @default("draft")
   acceptanceScore Decimal?
-  metadata        String       @default("{}")
+  metadata        String   @default("{}")
   hash            String?
-  createdAt       DateTime     @default(now())
+  createdAt       DateTime @default(now())
   citations       Citation[]
   approvals       Approval[]
 }
@@ -198,28 +204,63 @@ model Approval {
 }
 
 model Budget {
-  id             String    @id @default(uuid())
+  id             String   @id @default(uuid())
   projectId      String
-  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   workflowId     String?
   workflow       Workflow? @relation(fields: [workflowId], references: [id], onDelete: Cascade)
-  weeklyTokenCap BigInt    @default(0)
-  weeklyWebCap   Int       @default(0)
-  minAcceptance  Decimal   @default(0.90)
-  maxDuplicates  Decimal   @default(0.05)
-  haltOnBreach   Boolean   @default(true)
-  windowSizeN    Int       @default(50)
+  weeklyTokenCap BigInt   @default(0)
+  weeklyWebCap   Int      @default(0)
+  minAcceptance  Decimal  @default(0.90)
+  maxDuplicates  Decimal  @default(0.05)
+  haltOnBreach   Boolean  @default(true)
+  windowSizeN    Int      @default(50)
 }
 
 model ToolCall {
-  id           String    @id @default(uuid())
+  id           String   @id @default(uuid())
   stepId       String
-  step         Step      @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  step         Step     @relation(fields: [stepId], references: [id], onDelete: Cascade)
   toolName     String
-  argsJson     String    @default("{}")
-  startedAt    DateTime  @default(now())
+  argsJson     String   @default("{}")
+  startedAt    DateTime @default(now())
   finishedAt   DateTime?
-  costUsd      Decimal   @default(0)
+  costUsd      Decimal  @default(0)
   status       String
   errorMessage String?
+}
+
+model Agent {
+  id            String   @id @default(uuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  capabilityKey String
+  model         String?
+  systemPrompt  String?
+  tools         String   @default("")
+  configJson    String   @default("{}")
+  secretEnvVar  String?
+  isComposite   Boolean  @default(false)
+  isEnabled     Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now())
+  children      AgentEdge[] @relation("AgentChildren")
+  parents       AgentEdge[] @relation("AgentParents")
+  steps         Step[]
+  artifacts     Artifact[]
+  rootRuns      Run[]    @relation("RootAgent")
+
+  @@unique([projectId, name])
+}
+
+model AgentEdge {
+  id           String @id @default(uuid())
+  parentId     String
+  childId      String
+  parent       Agent  @relation("AgentChildren", fields: [parentId], references: [id], onDelete: Cascade)
+  child        Agent  @relation("AgentParents", fields: [childId], references: [id], onDelete: Restrict)
+  orderIndex   Int     @default(0)
+  conditionJson String  @default("{}")
 }

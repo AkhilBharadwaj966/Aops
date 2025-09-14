@@ -1,51 +1,109 @@
 "use client";
-import useSWR from 'swr';
-import Link from 'next/link';
+import { useState } from "react";
 
-const fetcher = (url: string) => fetch(url).then((r) => r.json());
+export function RunTable({
+  projectId,
+  runs,
+  onStarted,
+}: {
+  projectId: string;
+  runs: any[];
+  onStarted?: (id: string) => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const notify = onStarted ?? (() => {});
 
-export function RunTable({ projectId }: { projectId: string }) {
-  const { data, mutate } = useSWR('/api/runs?projectId=' + projectId, fetcher, { refreshInterval: 3000 });
-  const runs = data?.runs ?? [];
-
-  const startDemo = async () => {
-    await fetch('/api/runs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ projectId, workflowName: 'learning_book_to_anki', version: 1, payload: { pdfPath: 'apps/web/public/demo.pdf' } })
-    });
-    mutate();
+  const fmt = (d?: string | null) => {
+    if (!d) return "—";
+    try {
+      return new Intl.DateTimeFormat("en-GB", {
+        dateStyle: "short",
+        timeStyle: "medium",
+        hour12: false,
+        timeZone: "UTC",
+      }).format(new Date(d));
+    } catch {
+      return d;
+    }
   };
 
+  async function start(name: "learning_book_to_anki" | "app_dev_mvp_week") {
+    try {
+      setBusy(name);
+      const payload =
+        name === "learning_book_to_anki"
+          ? { pdfPath: "apps/web/public/demo.pdf" }
+          : { idea: "Tiny MVP generator for landing pages", repo: "demo-repo" };
+
+      const res = await fetch("/api/runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId,
+          workflowName: name,
+          version: 1,
+          payload,
+        }),
+      });
+      const text = await res.text();
+      let json: any = null;
+      try { json = text ? JSON.parse(text) : null; } catch { /* ignore parse error */ }
+      if (!res.ok) throw new Error(json?.error || text || "Failed to start run");
+      if (!json?.runId) throw new Error("Missing runId in response");
+      notify(json.runId);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <h2>Runs</h2>
-        <button onClick={startDemo}>Start Learning Demo</button>
+    <>
+      <div className="flex items-center justify-between mb-6">
+        <h2 className="text-2xl font-semibold">Runs</h2>
+        <div className="flex gap-2">
+          <button
+            onClick={() => start("learning_book_to_anki")}
+            disabled={busy !== null}
+            className="rounded-md bg-blue-600 px-3 py-2 text-white disabled:opacity-60"
+          >
+            {busy === "learning_book_to_anki" ? "Starting…" : "Start Learning Demo"}
+          </button>
+          <button
+            onClick={() => start("app_dev_mvp_week")}
+            disabled={busy !== null}
+            className="rounded-md bg-indigo-600 px-3 py-2 text-white disabled:opacity-60"
+          >
+            {busy === "app_dev_mvp_week" ? "Starting…" : "Start App-Dev Demo"}
+          </button>
+        </div>
       </div>
-      <table>
+
+      <table className="w-full text-left">
         <thead>
-          <tr>
-            <th>ID</th>
-            <th>Status</th>
-            <th>Started</th>
-            <th>Finished</th>
-            <th>Tokens</th>
+          <tr className="text-sm text-neutral-400">
+            <th className="py-2">ID</th>
+            <th className="py-2">Status</th>
+            <th className="py-2">Started</th>
+            <th className="py-2">Finished</th>
+            <th className="py-2">Tokens</th>
           </tr>
         </thead>
         <tbody>
-          {runs.map((r: any) => (
-            <tr key={r.id}>
-              <td><Link href={`/runs/${r.id}`}>{r.id.slice(0, 8)}</Link></td>
-              <td><span className={`status ${r.status}`}>{r.status}</span></td>
-              <td>{r.startedAt ? new Date(r.startedAt).toLocaleString() : '-'}</td>
-              <td>{r.finishedAt ? new Date(r.finishedAt).toLocaleString() : '-'}</td>
-              <td>{String(r.tokenInput)} / {String(r.tokenOutput)}</td>
+          {runs.map((r) => (
+            <tr key={r.id} className="border-t border-neutral-800 text-sm">
+              <td className="py-2">
+                <a href={`/runs/${r.id}`} className="underline">
+                  {r.id.slice(0, 8)}
+                </a>
+              </td>
+              <td className="py-2">{r.status}</td>
+              <td className="py-2">{fmt(r.startedAt)}</td>
+              <td className="py-2">{fmt(r.finishedAt)}</td>
+              <td className="py-2">{Number(r.tokenInput || 0) + Number(r.tokenOutput || 0)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </>
   );
 }
-

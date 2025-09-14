@@ -29,17 +29,22 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = await req.json().catch(() => ({}));
-  const parsed = CreateRunSchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  const { projectId, workflowName, version, payload } = parsed.data;
-  const workflow = await prisma.workflow.findFirst({ where: { projectId, name: workflowName, version }, include: { nodes: true } });
-  if (!workflow) return NextResponse.json({ error: 'workflow not found' }, { status: 404 });
+  try {
+    const body = await req.json().catch(() => ({}));
+    const parsed = CreateRunSchema.safeParse(body);
+    if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    const { projectId, workflowName, version, payload } = parsed.data;
+    const workflow = await prisma.workflow.findFirst({ where: { projectId, name: workflowName, version }, include: { nodes: true } });
+    if (!workflow) return NextResponse.json({ error: 'workflow not found' }, { status: 404 });
 
-  // Create run
-  const run = await prisma.run.create({ data: { projectId, workflowId: workflow.id, workflowVersion: workflow.version, status: 'queued', meta: JSON.stringify({ payload }) } });
-  // Kick orchestrator
-  const { orchestrator } = await import('../../../lib/orchestrator');
-  orchestrator.startRun(run.id);
-  return NextResponse.json({ runId: run.id });
+    // Create run
+    const run = await prisma.run.create({ data: { projectId, workflowId: workflow.id, workflowVersion: workflow.version, status: 'queued', meta: JSON.stringify({ payload }) } });
+    // Kick orchestrator
+    const { orchestrator } = await import('../../../lib/orchestrator');
+    orchestrator.startRun(run.id);
+    return NextResponse.json({ runId: run.id });
+  } catch (err: any) {
+    console.error('POST /api/runs error', err);
+    return NextResponse.json({ error: String(err?.message || err) }, { status: 500 });
+  }
 }

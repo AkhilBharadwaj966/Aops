@@ -40,7 +40,7 @@ export default async function AgentsPage() {
                   <input type="hidden" name="agentId" defaultValue={a.id} />
                   <button className="px-2 py-1 rounded bg-blue-600 text-white text-sm">Start</button>
                 </form>
-                <form action={`/api/agents/${a.id}`} method="post" onSubmit={(e)=>{ if(!confirm("Delete agent?")) e.preventDefault(); }}>
+                <form action={`/api/agents/${a.id}`} method="post">
                   <input type="hidden" name="_method" value="DELETE" />
                   <button className="px-2 py-1 rounded bg-red-600 text-white text-sm">Delete</button>
                 </form>
@@ -52,4 +52,3 @@ export default async function AgentsPage() {
     </div>
   );
 }
-

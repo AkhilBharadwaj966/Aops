@@ -21,10 +21,17 @@ export async function POST(req: Request) {
   } else {
     body = await req.json().catch(() => ({}));
   }
-  const { projectId, name, description, capabilityKey, model, systemPrompt, tools, configJson, secretEnvVar, isComposite } = body || {};
+  const { projectId, name, description, capabilityKey, model, systemPrompt, tools, configJson, secretEnvVar, isComposite, isEnabled } = body || {};
   if (!projectId || !name || !capabilityKey) return NextResponse.json({ error: "projectId, name, capabilityKey required" }, { status: 400 });
-  const toolsVal = Array.isArray(tools) ? tools.join(',') : (tools || "");
-  const cfgVal = typeof configJson === 'string' ? configJson : JSON.stringify(configJson || {});
-  const agent = await prisma.agent.create({ data: { projectId, name, description, capabilityKey, model, systemPrompt, tools: toolsVal, configJson: cfgVal, secretEnvVar, isComposite: !!isComposite } });
+  const toolsVal = Array.isArray(tools) ? tools.join(',') : (typeof tools === 'string' ? tools : "");
+  const cfgVal = (() => {
+    if (typeof configJson === 'string') return configJson.trim().startsWith('{') ? configJson : JSON.stringify(Object.fromEntries((configJson || '').split(',').filter(Boolean).map((s:string)=>[s.trim(), true])));
+    if (configJson && typeof configJson === 'object') return JSON.stringify(configJson);
+    return "{}";
+  })();
+  const agent = await prisma.agent.create({ data: { projectId, name, description, capabilityKey, model, systemPrompt, tools: toolsVal, configJson: cfgVal, secretEnvVar, isComposite: !!isComposite, isEnabled: isEnabled === undefined ? true : !!isEnabled } });
+  if (isForm) {
+    return NextResponse.redirect(new URL(`/agents/${agent.id}`, req.url));
+  }
   return NextResponse.json(agent);
 }

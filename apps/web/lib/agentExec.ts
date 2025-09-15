@@ -32,7 +32,20 @@ export async function executeAgentRun({ runId, rootAgentId, payload }: { runId: 
         }
       }
 
-      await prisma.step.update({ where: { id: step.id }, data: { status: "succeeded", metricsJson: JSON.stringify(out.metrics || {}) } });
+      const tokensIn = Number((out as any)?.metrics?.tokensIn || 0);
+      const tokensOut = Number((out as any)?.metrics?.tokensOut || 0);
+      const costUsd = Number((out as any)?.metrics?.costUsd || 0);
+
+      await prisma.step.update({
+        where: { id: step.id },
+        data: {
+          status: "succeeded",
+          metricsJson: JSON.stringify(out.metrics || {}),
+          tokenInput: BigInt(tokensIn),
+          tokenOutput: BigInt(tokensOut),
+          costUsd: new (prisma as any).Prisma.Decimal(costUsd)
+        }
+      });
 
       const kids = await prisma.agentEdge.findMany({ where: { parentId: agent.id }, orderBy: { orderIndex: "asc" } });
       let carry = out?.data ?? input;

@@ -1,4 +1,4 @@
-import Link from "next/link";
+// Using plain anchors for maximum server-compat
 
 async function getAgents() {
   const base = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
@@ -18,22 +18,26 @@ export default async function AgentsPage() {
   return (
     <div className="p-6">
       <h1 className="text-2xl font-semibold mb-4">Agents</h1>
-      <form className="flex gap-2 mb-4" action="/api/agents" method="post">
+      <form className="flex flex-col gap-2 mb-4 max-w-xl" action="/api/agents" method="post">
         <input type="hidden" name="projectId" defaultValue={projectId} />
         <input name="name" placeholder="Name" className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700" />
-        <input name="capabilityKey" placeholder="Capability (e.g., gen.cards)" className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700" />
-        <input name="model" placeholder="Model (optional)" className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700" />
+        <input name="capabilityKey" placeholder="Capability (e.g., gen.cards or llm.call)" className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700" />
+        <input name="model" placeholder="Model (e.g., gpt-4o-mini)" className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700" />
+        <textarea name="systemPrompt" placeholder="System prompt (optional)" className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700"></textarea>
+        <input name="tools" placeholder="Tools (JSON array or comma-separated)" className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700" />
+        <input name="configJson" placeholder="Config (JSON object or comma-separated keys)" className="px-2 py-1 rounded bg-neutral-900 border border-neutral-700" />
         <button className="px-3 py-1 rounded bg-green-600 text-white">Create</button>
       </form>
 
       <table className="w-full text-left">
-        <thead><tr className="text-sm text-neutral-400"><th>Name</th><th>Capability</th><th>Type</th><th>Actions</th></tr></thead>
+        <thead><tr className="text-sm text-neutral-400"><th>Name</th><th>Capability</th><th>Model</th><th>Enabled</th><th>Actions</th></tr></thead>
         <tbody>
           {agents.map((a: any) => (
             <tr key={a.id} className="border-t border-neutral-800">
-              <td className="py-2"><Link href={`/agents/${a.id}`} className="underline">{a.name}</Link></td>
+              <td className="py-2"><a href={`/agents/${a.id}`} className="underline">{a.name}</a></td>
               <td className="py-2">{a.capabilityKey}</td>
-              <td className="py-2">{a.isComposite ? "Composite" : "Leaf"}</td>
+              <td className="py-2">{a.model || '-'}</td>
+              <td className="py-2">{a.isEnabled ? 'true' : 'false'}</td>
               <td className="py-2 flex gap-2">
                 <form action="/api/agent-runs" method="post">
                   <input type="hidden" name="projectId" defaultValue={projectId} />

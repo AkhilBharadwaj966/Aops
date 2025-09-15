@@ -8,7 +8,14 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
 }
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
-  const body = await req.json().catch(() => ({}));
+  const isForm = (req.headers.get("content-type") || "").includes("application/x-www-form-urlencoded");
+  let body: any = {};
+  if (isForm) {
+    const form = await req.formData();
+    form.forEach((v, k) => { (body as any)[k] = v; });
+  } else {
+    body = await req.json().catch(() => ({}));
+  }
   const data: any = {};
   for (const k of ["name","description","capabilityKey","model","systemPrompt","tools","configJson","secretEnvVar","isComposite","isEnabled"]) {
     if (k in body) {
@@ -18,6 +25,9 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     }
   }
   const a = await prisma.agent.update({ where: { id: params.id }, data });
+  if (isForm) {
+    return NextResponse.redirect(new URL(`/agents/${a.id}`, req.url));
+  }
   return NextResponse.json(a);
 }
 
@@ -34,6 +44,12 @@ export async function POST(req: Request, ctx: any) {
   const method = form.get("_method");
   if (method === "DELETE") {
     return await DELETE(req, ctx);
+  }
+  if (method === "PATCH") {
+    // Reuse PATCH logic
+    const headers = new Headers(req.headers);
+    headers.set('content-type', 'application/x-www-form-urlencoded');
+    return await PATCH(req, ctx);
   }
   return NextResponse.json({ error: "Unsupported" }, { status: 400 });
 }

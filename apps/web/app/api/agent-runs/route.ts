@@ -19,11 +19,17 @@ export async function POST(req: Request) {
   setTimeout(async () => {
     try {
       await executeAgentRun({ runId: run.id, rootAgentId: agentId, payload });
-      await prisma.run.update({ where: { id: run.id }, data: { status: "succeeded", finishedAt: new Date() } });
+      // Aggregate tokens after completion
+      const steps = await prisma.step.findMany({ where: { runId: run.id } });
+      const totIn = steps.reduce((a: number, s: any) => a + Number(s.tokenInput || 0), 0);
+      const totOut = steps.reduce((a: number, s: any) => a + Number(s.tokenOutput || 0), 0);
+      await prisma.run.update({ where: { id: run.id }, data: { status: "succeeded", finishedAt: new Date(), tokenInput: BigInt(totIn), tokenOutput: BigInt(totOut) } });
     } catch (e) {
       await prisma.run.update({ where: { id: run.id }, data: { status: "failed", finishedAt: new Date(), haltedReason: String((e as any)?.message || e) } });
     }
   }, 0);
-
+  if (isForm) {
+    return NextResponse.redirect(new URL(`/runs/${run.id}`, req.url));
+  }
   return NextResponse.json({ runId: run.id });
 }

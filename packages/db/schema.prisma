@@ -175,6 +175,13 @@ model Step {
   lockOwner    String?
   timeoutSec   Int      @default(600)
   nextRunAt    DateTime?
+  idempotencyKey String?
+  resumed      Boolean @default(false)
+  deadLetter   Boolean @default(false)
+  deadLetterReason String?
+  inputSnapshot String?  // compact JSON of canonical input
+  firstError   String?
+  maxAttempts  Int      @default(3)
   tokenInput   BigInt  @default(0)
   tokenOutput  BigInt  @default(0)
   webCalls     Int     @default(0)
@@ -278,6 +285,17 @@ model ToolCall {
   costUsd      Decimal  @default(0)
   status       String
   errorMessage String?
+}
+
+// Global scheduler lock and last status
+model SchedulerLock {
+  id           String   @id @default("daily_srs")
+  lockedAt     DateTime?
+  lockOwner    String?
+  lastRunDate  DateTime?
+  lastStatus   String?
+  lastError    String?
+  updatedAt    DateTime  @default(now())
 }
 
 model Agent {

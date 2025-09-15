@@ -1,6 +1,7 @@
 import prisma from './prisma';
 import fsSync from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import YAML from 'yaml';
 import { runQA } from '@repo/shared/checks';
 import fs from "node:fs/promises";
@@ -237,7 +238,26 @@ class Orchestrator {
       const scheduleNode = async (name: string, attempt = 1) => {
         const def = nodeByName.get(name)!;
         const dbNode = dbNodeByName.get(name)!;
-        let step = await prisma.step.create({ data: { runId: run.id, nodeId: dbNode.id, status: 'queued', attempt } });
+        // Build canonical input and idempotency key
+        const input = { ...dataStore, retryCount: attempt - 1 };
+        const canon: any = JSON.parse(JSON.stringify(input));
+        delete (canon as any).retryCount;
+        const idemKey = crypto.createHash('sha1').update(JSON.stringify({ runId: run.id, nodeId: dbNode.id, input: canon })).digest('hex');
+
+        const priorSucceeded = await prisma.step.findFirst({ where: { runId: run.id, idempotencyKey: idemKey, status: 'succeeded' } });
+        if (priorSucceeded) {
+          await prisma.step.create({ data: { runId: run.id, nodeId: dbNode.id, status: 'skipped', attempt, idempotencyKey: idemKey, inputSnapshot: JSON.stringify(canon), errorMessage: 'idempotent_succeeded' } });
+          console.log(`[runner] skip idempotent_succeeded run=${run.id} node=${name}`);
+          return;
+        }
+        const priorRunning = await prisma.step.findFirst({ where: { runId: run.id, idempotencyKey: idemKey, status: 'running' } });
+        if (priorRunning) {
+          await prisma.step.create({ data: { runId: run.id, nodeId: dbNode.id, status: 'skipped', attempt, idempotencyKey: idemKey, inputSnapshot: JSON.stringify(canon), errorMessage: `idempotent_running:${priorRunning.id}` } });
+          console.log(`[runner] skip idempotent_running run=${run.id} node=${name} runningStep=${priorRunning.id}`);
+          return;
+        }
+
+        let step = await prisma.step.create({ data: { runId: run.id, nodeId: dbNode.id, status: 'queued', attempt, idempotencyKey: idemKey, inputSnapshot: JSON.stringify(canon) } });
         const startedAt = new Date();
         step = await prisma.step.update({ where: { id: step.id }, data: { status: 'running', startedAt, lockedAt: new Date(), lockOwner: String(process.pid) } });
         this.runningSteps.add(step.id);
@@ -247,7 +267,6 @@ class Orchestrator {
         const t0 = Date.now();
         try {
           if (this.shuttingDown) throw new Error('Shutdown in progress');
-          const input = { ...dataStore, retryCount: attempt - 1 };
           const result = await handler(context, input, def.config || {});
           const latency = Date.now() - t0;
 
@@ -337,7 +356,8 @@ class Orchestrator {
             }
           }
         } catch (err: any) {
-          await prisma.step.update({ where: { id: step.id }, data: { status: 'failed', finishedAt: new Date(), errorMessage: String(err?.message || err) } });
+          const msg = String(err?.message || err);
+          await prisma.step.update({ where: { id: step.id }, data: { status: 'failed', finishedAt: new Date(), errorMessage: msg, firstError: (step as any).firstError || msg } });
           failed.add(name);
           inProgress.delete(name);
         }

@@ -19,6 +19,15 @@ export default function RunDetail({ params }: { params: { id: string } }) {
       {run && (
         <>
           <p>Status: <span className={`status ${run.status}`}>{run.status}</span> {run.haltedReason ? <span className="status failed">Halted: {run.haltedReason}</span> : null}</p>
+          {run.usage && (
+            <div style={{marginBottom:12}}>
+              <div className="text-sm">Tokens: {run.usage.tokensUsed} / {run.usage.tokenCap || '∞'}</div>
+              <div className="text-sm">Web calls: {run.usage.webUsed} / {run.usage.webCap || '∞'}</div>
+              {run.analytics && (
+                <div className="text-sm">Cost/approved: {run.analytics.costPerApproved?.toFixed?.(4) || 0} | Citation coverage: {Math.round((run.analytics.citationCoverage||0)*100)}%</div>
+              )}
+            </div>
+          )}
           <div className="grid">
             <StepList steps={run.steps || []} />
             <ArtifactList runId={params.id} />

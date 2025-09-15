@@ -24,7 +24,38 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       }
     });
     if (!runRaw) return NextResponse.json({ error: 'not found' }, { status: 404 });
-    return NextResponse.json({ run: toPlain(runRaw) });
+    // Compute usage over 7d window and simple analytics
+    const sevenDaysAgo = new Date(Date.now() - 7*24*60*60*1000);
+    const projectRuns = await prisma.run.findMany({ where: { projectId: runRaw.projectId, startedAt: { gte: sevenDaysAgo } }, select: { id: true } });
+    const steps = await prisma.step.findMany({ where: { runId: { in: projectRuns.map(r=>r.id) } } });
+    const tokensUsed = steps.reduce((a,s)=> a + Number(s.tokenInput || 0) + Number(s.tokenOutput || 0), 0);
+    const webUsed = steps.reduce((a,s)=> a + Number(s.webCalls || 0), 0);
+    const budget = await prisma.budget.findFirst({ where: { projectId: runRaw.projectId, OR: [{ workflowId: runRaw.workflowId }, { workflowId: null }] } });
+    const usage = { tokensUsed, tokenCap: Number(budget?.weeklyTokenCap || 0), webUsed, webCap: Number(budget?.weeklyWebCap || 0) };
+
+    // Analytics: compute p50/p95 latency grouped by type
+    const groups: Record<string, any[]> = {};
+    for (const s of runRaw.steps as any[]) {
+      const key = s.node?.nodeType ? `node:${s.node.nodeType}` : (s.agentId ? `agent:${s.agentId}` : 'other');
+      (groups[key] ||= []).push(s);
+    }
+    const stats = Object.entries(groups).map(([k, arr]: any) => {
+      const lats = arr.map((s:any)=> Number(s.latencyMs || 0)).sort((a:number,b:number)=>a-b);
+      const pick = (p:number)=> lats.length ? lats[Math.min(lats.length-1, Math.floor(p*(lats.length-1)))] : 0;
+      const total = lats.reduce((a:number,b:number)=>a+b,0);
+      const errors = arr.filter((s:any)=> s.status==='failed').length;
+      return { key: k, count: arr.length, totalMs: total, p50: pick(0.5), p95: pick(0.95), errors };
+    });
+
+    const approved = (runRaw.artifacts as any[]).filter(a=>a.type==='anki_card_set' && a.status==='approved');
+    const costUsd = Number(runRaw.costUsd || 0);
+    const costPerApproved = approved.length ? costUsd / approved.length : 0;
+    const citationCoverage = approved.length ? (approved.filter(a=> (a as any).citations?.length > 0).length/approved.length) : 0;
+
+    const enriched = toPlain(runRaw);
+    enriched.usage = usage;
+    enriched.analytics = { groups: stats, costPerApproved, citationCoverage };
+    return NextResponse.json({ run: enriched });
   } catch (err: any) {
     console.error('GET /api/runs/:id error', err);
     return NextResponse.json({ error: String(err?.message || err) }, { status: 500 });

@@ -45,6 +45,12 @@ export default async function AgentsPage() {
                   <button className="px-2 py-1 rounded bg-blue-600 text-white text-sm">Start</button>
                 </form>
                 <form action={`/api/agents/${a.id}`} method="post">
+                  <input type="hidden" name="_method" value="PATCH" />
+                  <input type="hidden" name="isEnabled" value={a.isEnabled ? 'false' : 'true'} />
+                  <button className="px-2 py-1 rounded bg-yellow-600 text-white text-sm">{a.isEnabled ? 'Disable' : 'Enable'}</button>
+                </form>
+                <a href={`/agents/${a.id}`} className="px-2 py-1 rounded bg-neutral-700 text-white text-sm">Add Child</a>
+                <form action={`/api/agents/${a.id}`} method="post">
                   <input type="hidden" name="_method" value="DELETE" />
                   <button className="px-2 py-1 rounded bg-red-600 text-white text-sm">Delete</button>
                 </form>

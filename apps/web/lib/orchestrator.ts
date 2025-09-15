@@ -5,6 +5,7 @@ import YAML from 'yaml';
 import { runQA } from '@repo/shared/checks';
 import fs from "node:fs/promises";
 import pdf from "pdf-parse";
+import { getRetrievalRepo } from './retrievalRepo';
 
 export type RunContext = { runId: string; projectId: string; workflowId: string };
 export type NodeInput = Record<string, any>;
@@ -84,6 +85,10 @@ export const nodeRegistry: Record<string, NodeHandler> = {
       if (!fileBuf) {
         // Fallback: produce stub chunks without reading a file
         const chunks = Array.from({ length: 3 }).map((_, i) => ({ id: `ch_${i + 1}`, title: `Chapter ${i + 1}`, start: i * 100, end: i * 100 + 50, text: `Demo content ${i + 1}` }));
+        // Index into retrieval repo with a dummy source
+        const source = await prisma.source.create({ data: { projectId: ctx.projectId, uri: `demo://pdf/${ctx.runId}`, title: 'Demo PDF', mime: 'application/pdf', text: chunks.map(c=>c.text).join('\n') } });
+        const repo = getRetrievalRepo();
+        await repo.index(ctx.projectId, source.id, chunks.map(c=>({ id: c.id, sourceId: source.id, start: c.start, end: c.end, text: c.text, sectionTitle: c.title, chapterIndex: Number(c.id.split('_')[1])||0 })));
         return { data: { chunks } };
       }
 
@@ -97,6 +102,10 @@ export const nodeRegistry: Record<string, NodeHandler> = {
         const start = raw.indexOf(text);
         return { id: `ch_${i + 1}`, title: `Chapter ${i + 1}`, start, end: start + text.length, text };
       });
+      // Persist Source and Chunks
+      const source = await prisma.source.create({ data: { projectId: ctx.projectId, uri: `file://${supplied || 'demo.pdf'}`, title: path.basename(supplied || 'demo.pdf'), mime: 'application/pdf', text: raw.substring(0, 5000) } });
+      const repo = getRetrievalRepo();
+      await repo.index(ctx.projectId, source.id, chunks.map(c=>({ id: c.id, sourceId: source.id, start: c.start, end: c.end, text: c.text, sectionTitle: c.title, chapterIndex: Number(c.id.split('_')[1])||0 })));
       return { data: { chunks } };
     },
     'plan.coverage': async () => {
@@ -105,13 +114,15 @@ export const nodeRegistry: Record<string, NodeHandler> = {
     },
     'gen.cards': async (ctx, input) => {
       const n = 6 + ((ctx.runId.charCodeAt(0) + (input?.retryCount || 0)) % 5);
-      const cards = Array.from({ length: n }).map((_, i) => ({
-        q: `What is concept ${i + 1}?`,
-        a: Array.from({ length: 80 + (i % 30) })
-          .map(() => 'word')
-          .join(' '),
-        citations: [{ sourceUri: 'demo://book/ch1', spanStart: i * 10, spanEnd: i * 10 + 5 }]
-      }));
+      const repo = getRetrievalRepo();
+      const cards = [] as any[];
+      for (let i=0;i<n;i++){
+        const q = `What is concept ${i+1}?`;
+        const hits = await repo.search(ctx.projectId, q, 1);
+        const a = Array.from({ length: 80 + (i % 30) }).map(()=> 'word').join(' ');
+        const citations = hits.length ? [{ sourceId: hits[0].sourceId, spanStart: hits[0].spanStart, spanEnd: hits[0].spanEnd }] : [];
+        cards.push({ q, a, citations });
+      }
       return { data: { cards } };
     },
     'qa.apply': async (ctx, input, config) => {
@@ -133,6 +144,15 @@ export const nodeRegistry: Record<string, NodeHandler> = {
       const content = cards.map((c: any) => `${c.q}|${c.a}`).join('\n');
       fsSync.writeFileSync(file, content);
       return { artifacts: [{ type: 'anki_card_set', path: path.relative(root, file), bytes: content.length }] };
+    },
+    'export.srs': async (ctx, input) => {
+      // Create SRS cards for approved anki_card_set artifacts in this run
+      const arts = await prisma.artifact.findMany({ where: { runId: ctx.runId, type: 'anki_card_set', status: 'approved' } });
+      const now = new Date();
+      for (const a of arts) {
+        await prisma.srs_cards.create({ data: { artifactId: a.id, projectId: ctx.projectId, dueAt: now } }).catch(()=>{});
+      }
+      return { data: { created: arts.length } };
     },
     // --- App dev workflow stubs ---
     // App-Dev workflow deterministic nodes
@@ -219,7 +239,7 @@ class Orchestrator {
         const dbNode = dbNodeByName.get(name)!;
         let step = await prisma.step.create({ data: { runId: run.id, nodeId: dbNode.id, status: 'queued', attempt } });
         const startedAt = new Date();
-        step = await prisma.step.update({ where: { id: step.id }, data: { status: 'running', startedAt } });
+        step = await prisma.step.update({ where: { id: step.id }, data: { status: 'running', startedAt, lockedAt: new Date(), lockOwner: String(process.pid) } });
         this.runningSteps.add(step.id);
         const handler = nodeRegistry[def.type];
         let tokenIn = 100 + attempt * 5; // fake
@@ -264,7 +284,22 @@ class Orchestrator {
             data: { status: 'succeeded', finishedAt: new Date(), tokenInput: BigInt(tokenIn), tokenOutput: BigInt(tokenOut), costUsd: new prisma.Prisma.Decimal(0), latencyMs: latency }
           });
 
-          // QA special-case: if failed acceptance, retry gen.cards once
+          // Budget enforcement
+          const budget = await prisma.budget.findFirst({ where: { projectId: run.projectId, OR: [{ workflowId: run.workflowId }, { workflowId: null }] } });
+          if (budget) {
+            const stepsSoFar = await prisma.step.findMany({ where: { runId: run.id } });
+            const accIn = stepsSoFar.reduce((a, s) => a + Number(s.tokenInput || 0), 0);
+            const accOut = stepsSoFar.reduce((a, s) => a + Number(s.tokenOutput || 0), 0);
+            const cap = Number(budget.weeklyTokenCap || 0);
+            if (budget.haltOnBreach && cap > 0 && (accIn + accOut) > cap) {
+              await prisma.run.update({ where: { id: run.id }, data: { haltedReason: 'token_cap_exceeded' } });
+              failed.add(name);
+              inProgress.clear();
+              return;
+            }
+          }
+
+          // QA special-case: if failed acceptance, retry gen.cards once or halt per policy
           if (def.type === 'qa.apply') {
             const qa = result.data.qa;
             // Attach acceptance score to artifacts from previous gen.cards if any
@@ -282,6 +317,11 @@ class Orchestrator {
               // schedule gen.cards again synchronously
               await scheduleNode('gen.cards', 2);
               dataStore['gen.cards_retry'] = dataStore['gen.cards'];
+            } else if (!qa?.pass && budget?.haltOnBreach) {
+              await prisma.run.update({ where: { id: run.id }, data: { haltedReason: 'qa_acceptance_breach' } });
+              failed.add(name);
+              inProgress.clear();
+              return;
             }
           }
 

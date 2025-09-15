@@ -20,7 +20,7 @@ export function RunTable({
         dateStyle: "short",
         timeStyle: "medium",
         hour12: false,
-        timeZone: "UTC",
+        timeZone: "Asia/Kolkata",
       }).format(new Date(d));
     } catch {
       return d;

@@ -110,8 +110,31 @@ model Source {
   metadata   String   @default("{}")
   ingestedAt DateTime @default(now())
   citations  Citation[]
+  chunks     SourceChunk[]
 
   @@unique([projectId, uri])
+}
+
+model SourceChunk {
+  id           String   @id @default(uuid())
+  sourceId     String
+  source       Source   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  start        Int
+  end          Int
+  sectionTitle String?
+  chapterIndex Int?
+  text         String
+  embeddings   Embedding[]
+}
+
+model Embedding {
+  id        String      @id @default(uuid())
+  chunkId   String
+  chunk     SourceChunk @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+  vec       String      @default("[]")
+  dim       Int         @default(0)
+  provider  String      @default("none")
+  createdAt DateTime    @default(now())
 }
 
 model Run {
@@ -148,6 +171,10 @@ model Step {
   status       String  @default("queued")
   startedAt    DateTime?
   finishedAt   DateTime?
+  lockedAt     DateTime?
+  lockOwner    String?
+  timeoutSec   Int      @default(600)
+  nextRunAt    DateTime?
   tokenInput   BigInt  @default(0)
   tokenOutput  BigInt  @default(0)
   webCalls     Int     @default(0)
@@ -178,6 +205,29 @@ model Artifact {
   createdAt       DateTime @default(now())
   citations       Citation[]
   approvals       Approval[]
+}
+
+model srs_cards {
+  id         String   @id @default(uuid())
+  artifactId String
+  projectId  String
+  dueAt      DateTime
+  ease       Int      @default(250)
+  interval   Int      @default(1)
+  reps       Int      @default(0)
+  lastResult String?
+  updatedAt  DateTime @default(now())
+  frontHash  String?
+  backHash   String?
+}
+
+model srs_reviews {
+  id         String   @id @default(uuid())
+  cardId     String
+  reviewedAt DateTime @default(now())
+  grade      String
+  nextDueAt  DateTime
+  notes      String?
 }
 
 model Citation {

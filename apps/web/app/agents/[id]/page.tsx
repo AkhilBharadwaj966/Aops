@@ -7,6 +7,10 @@ export default async function AgentDetail({ params }: { params: { id: string } }
   }
   const projects = await prisma.project.findMany({ take: 1 });
   const projectId = projects[0]?.id;
+  // Stats: steps count and last run
+  const steps = await prisma.step.findMany({ where: { agentId: agent.id }, orderBy: { startedAt: 'desc' }, take: 1 });
+  const lastRun = steps[0]?.startedAt || null;
+  const total = await prisma.step.count({ where: { agentId: agent.id } });
   return (
     <div className="p-6">
       <div className="flex items-center justify-between mb-4">
@@ -25,6 +29,7 @@ export default async function AgentDetail({ params }: { params: { id: string } }
         <p>Enabled: <b>{agent.isEnabled ? 'true' : 'false'}</b></p>
         <p>Tools: <code>{agent.tools || '-'}</code></p>
         <p>Config: <code>{agent.configJson}</code></p>
+        <p>Exec samples: <b>{total}</b> Last run: <b>{lastRun ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' }).format(new Date(lastRun)) : '-'}</b></p>
       </div>
 
       <div className="mb-6">

@@ -18,7 +18,7 @@ export default function RunDetail({ params }: { params: { id: string } }) {
       {!run && <p className="muted">Loading...</p>}
       {run && (
         <>
-          <p>Status: <span className={`status ${run.status}`}>{run.status}</span></p>
+          <p>Status: <span className={`status ${run.status}`}>{run.status}</span> {run.haltedReason ? <span className="status failed">Halted: {run.haltedReason}</span> : null}</p>
           <div className="grid">
             <StepList steps={run.steps || []} />
             <ArtifactList runId={params.id} />

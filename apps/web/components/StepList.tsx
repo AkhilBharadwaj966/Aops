@@ -6,18 +6,20 @@ export function StepList({ steps }: { steps: any[] }) {
       <table>
         <thead>
           <tr>
-            <th>Node</th>
+            <th>Lineage</th>
             <th>Attempt</th>
             <th>Status</th>
+            <th>Lock</th>
             <th>Latency</th>
           </tr>
         </thead>
         <tbody>
           {steps.map((s) => (
             <tr key={s.id}>
-              <td>{s.node?.name}</td>
+              <td>{s.node?.name ? `node:${s.node?.name}` : (s.agentId ? `agent:${s.agentId}` : '-')}</td>
               <td>{s.attempt}</td>
               <td><span className={`status ${s.status}`}>{s.status}</span></td>
+              <td>{s.lockOwner ? `${s.lockOwner}@${s.timeoutSec || ''}` : '-'}</td>
               <td>{s.latencyMs ? `${s.latencyMs} ms` : '-'}</td>
             </tr>
           ))}
@@ -26,4 +28,3 @@ export function StepList({ steps }: { steps: any[] }) {
     </div>
   );
 }
-

@@ -20,6 +20,13 @@ if (!globalForPrisma.prisma) {
   prisma.$queryRawUnsafe('PRAGMA journal_mode=WAL;').catch(() => {});
   prisma.$queryRawUnsafe('PRAGMA synchronous=NORMAL;').catch(() => {});
   prisma.$queryRawUnsafe('PRAGMA busy_timeout=5000;').catch(() => {});
+  // start background scheduler once
+  import('./scheduler').then(m => m.startDailyScheduler()).catch(()=>{});
+  // try resuming any running runs on boot (best-effort)
+  import('./orchestrator').then(async (m) => {
+    const runs = await prisma.run.findMany({ where: { status: 'running' } });
+    for (const r of runs) { try { m.orchestrator.startRun(r.id); } catch {} }
+  }).catch(()=>{});
 }
 
 export default prisma;

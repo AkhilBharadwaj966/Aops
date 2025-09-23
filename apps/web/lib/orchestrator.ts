@@ -238,6 +238,11 @@ class Orchestrator {
       const scheduleNode = async (name: string, attempt = 1) => {
         const def = nodeByName.get(name)!;
         const dbNode = dbNodeByName.get(name)!;
+        // Respect cancellation: don't schedule if run was cancelled
+        const latestRun = await prisma.run.findUnique({ where: { id: run.id } });
+        if (!latestRun || latestRun.status === 'cancelled' || latestRun.haltedReason === 'cancelled_by_operator') {
+          return;
+        }
         // Build canonical input and idempotency key
         const input = { ...dataStore, retryCount: attempt - 1 };
         const canon: any = JSON.parse(JSON.stringify(input));

@@ -14,7 +14,13 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const projectId = searchParams.get('projectId');
     if (!projectId) return NextResponse.json({ error: 'projectId required' }, { status: 400 });
-    const rows = await prisma.run.findMany({ where: { projectId }, orderBy: { startedAt: 'desc' }, take: 50 });
+    const statuses = (searchParams.getAll('status') || []).filter(Boolean);
+    const from = searchParams.get('from');
+    const to = searchParams.get('to');
+    const where: any = { projectId };
+    if (statuses.length) where.status = { in: statuses };
+    if (from || to) where.startedAt = { gte: from ? new Date(from) : undefined, lte: to ? new Date(to) : undefined };
+    const rows = await prisma.run.findMany({ where, orderBy: { startedAt: 'desc' }, take: 200 });
     const runs = rows.map((r: any) => ({
       ...r,
       tokenInput: Number(r.tokenInput || 0),

@@ -3,6 +3,7 @@ import useSWR from 'swr';
 import { StepList } from '../../../components/StepList';
 import { ArtifactList } from '../../../components/ArtifactList';
 import Link from 'next/link';
+import Breadcrumbs from '../../../components/Breadcrumbs';
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json());
 
@@ -13,7 +14,7 @@ export default function RunDetail({ params }: { params: { id: string } }) {
   const run = data?.run;
   return (
     <div className="container">
-      <p><Link href="/">← Back</Link></p>
+      <Breadcrumbs />
       <h2>Run {params.id}</h2>
       {!run && <p className="muted">Loading...</p>}
       {run && (

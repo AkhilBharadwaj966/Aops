@@ -1,5 +1,6 @@
 import prisma from '../../lib/prisma';
 import { RunTable } from '../../components/RunTable';
+import Breadcrumbs from '../../components/Breadcrumbs';
 
 export default async function Page() {
   const project = await prisma.project.findFirst({});
@@ -25,9 +26,11 @@ export default async function Page() {
 
   return (
     <div className="container">
+      <Breadcrumbs />
       <h1>Operator Console</h1>
       <div style={{ display:'flex', gap: 12, alignItems:'center' }}>
         <a href="/agents" className="underline text-sm text-neutral-400">Agents</a>
+        <a href="/agents/graph" className="underline text-sm text-neutral-400">Graph</a>
         <span className="text-sm">Today’s reviews: <b>{dueCount}</b></span>
       </div>
       <p className="muted">Demo Project: {project.name}</p>
